@@ -212,8 +212,19 @@ struct
           [m] => SOME (m, 0)
         | [m, ex] =>
             let val (eneg, ebody) = parseSign ex in
+              (* The exponent is an `int`. Convert via `IntInf` (never overflows)
+                 and bound to the portable signed-32-bit range, so an oversized
+                 exponent yields NONE identically on MLton and Poly/ML, whose
+                 default `int` types are fixed-width (32-bit and 63-bit here),
+                 instead of raising `Overflow` under MLton. `2147483647` is a
+                 fixed literal, not `Int.maxInt` (which is NONE on Poly/ML). *)
               if allDigits ebody
-              then SOME (m, Int.* ((if eneg then ~1 else 1), valOf (Int.fromString ebody)))
+              then (case IntInf.fromString ebody of
+                        SOME n =>
+                          if n <= 2147483647
+                          then SOME (m, Int.* ((if eneg then ~1 else 1), IntInf.toInt n))
+                          else NONE
+                      | NONE => NONE)
               else NONE
             end
         | _ => NONE

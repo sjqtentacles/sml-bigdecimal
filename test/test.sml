@@ -50,6 +50,20 @@ fun run () =
     val () = check "fromString abc is NONE" (not (isSome (D.fromString "abc")))
     val () = check "fromString 1.2.3 is NONE" (not (isSome (D.fromString "1.2.3")))
     val () = check "fromString 3. is NONE" (not (isSome (D.fromString "3.")))
+    (* Oversized exponent: the old code did an unchecked `Int.fromString` on the
+     * exponent, raising `Overflow` under MLton's 32-bit `int` (while Poly/ML
+     * accepted it) -- a crash and a cross-compiler divergence. The exponent is
+     * now bounded and rejected gracefully (NONE) beyond 2^31-1, identically on
+     * both compilers. The coefficient is `IntInf`, so a huge mantissa is exact. *)
+    val () = check "fromString huge exponent is NONE (no Overflow)"
+                   (not (isSome (D.fromString "1e9999999999")))
+    val () = check "fromString exponent 2^31 is NONE"
+                   (not (isSome (D.fromString "1e2147483648")))
+    val () = check "fromString exponent never raises"
+                   ((ignore (D.fromString "1e99999999999999999999"); true) handle _ => false)
+    val () = check "fromString huge mantissa is exact"
+                   (D.toString (d "123456789012345678901234567890")
+                      = "123456789012345678901234567890")
 
     (* scale and coeff accessors *)
     val () = check "scale of 3.14 = 2" (D.scale (d "3.14") = 2)

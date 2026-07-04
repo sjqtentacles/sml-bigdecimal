@@ -104,7 +104,10 @@ end
   `NONE` on malformed input.
 - **`fromString` grammar.** Optional sign (`-`, `~`, or `+`), an integer part,
   an optional `.` with a fractional part (`.5` is allowed; `3.` is not), and an
-  optional `e`/`E` exponent.
+  optional `e`/`E` exponent. The coefficient is arbitrary-precision (`IntInf`),
+  so a huge mantissa is exact; the exponent is bounded to the portable
+  signed-32-bit range and yields `NONE` beyond it, identically on MLton and
+  Poly/ML, rather than raising `Overflow` under MLton's fixed-width `int`.
 
 ### Rounding, powers, and square roots
 
