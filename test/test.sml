@@ -1,6 +1,9 @@
 (* Dependency-free test runner for the Decimal structure.
  * Prints one line per assertion and exits non-zero if any assertion fails. *)
 
+structure Tests =
+struct
+
 structure D = Decimal
 
 (* Bring the rounding constructors into scope unqualified. *)
@@ -10,13 +13,7 @@ val FLOOR = D.FLOOR
 val CEILING = D.CEILING
 val TRUNCATE = D.TRUNCATE
 
-val passed = ref 0
-val failed = ref 0
-
-fun check (name : string) (cond : bool) : unit =
-    if cond
-    then (passed := !passed + 1; print ("ok   - " ^ name ^ "\n"))
-    else (failed := !failed + 1; print ("FAIL - " ^ name ^ "\n"))
+val check = Harness.check
 
 fun raisesDiv (thunk : unit -> 'a) : bool =
     (ignore (thunk ()); false) handle General.Div => true | _ => false
@@ -203,9 +200,7 @@ fun run () =
     val () = check "sqrt negative scale raises Domain"
                    (raisesDomain (fn () => D.sqrt ~1 (d "2")))
   in
-    print ("\n" ^ Int.toString (!passed) ^ " passed, "
-           ^ Int.toString (!failed) ^ " failed\n");
-    OS.Process.exit (if !failed = 0 then OS.Process.success else OS.Process.failure)
+    Harness.run ()
   end
 
-val () = run ()
+end
