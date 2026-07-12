@@ -199,6 +199,75 @@ fun run () =
                    (raisesDomain (fn () => D.sqrt 4 (d "-2")))
     val () = check "sqrt negative scale raises Domain"
                    (raisesDomain (fn () => D.sqrt ~1 (d "2")))
+
+    (* ------------- Decimal: properties (sml-check) ------------- *)
+    val () = Harness.section "Decimal: properties (sml-check)"
+
+    (* Generator: builds a decimal literal string like "-1234.0067" by hand,
+     * digit by digit, with a bounded integer part (<=9 digits, safe as a
+     * host int on both compilers) and a fixed-width fractional part of 0..4
+     * digits (padded with leading zeros so the resulting scale is exactly
+     * `fracDigits`). No reals are ever formatted, so fromString/toString
+     * are exact scaled-integer round-trips and cannot diverge between
+     * MLton and Poly/ML. *)
+    fun padLeft n s = if String.size s >= n then s
+                       else padLeft n ("0" ^ s)
+
+    fun pow10 n =
+      List.foldl (fn (_, acc) => acc * 10) 1 (List.tabulate (n, fn _ => ()))
+
+    val genDecimalStr : string Check.gen =
+      Check.bind Check.bool (fn neg =>
+      Check.bind (Check.choose (0, 999999999)) (fn intPart =>
+      Check.bind (Check.elements [0, 1, 2, 3, 4]) (fn fracDigits =>
+      Check.map
+        (fn fracVal =>
+           let
+             val sign = if neg andalso intPart <> 0 then "-" else ""
+             val intStr = Int.toString intPart
+             val fracStr =
+               if fracDigits = 0 then ""
+               else "." ^ padLeft fracDigits (Int.toString fracVal)
+           in sign ^ intStr ^ fracStr end)
+        (Check.choose (0, (if fracDigits = 0 then 1 else pow10 fracDigits) - 1)))))
+
+    fun genDecimal () : D.t Check.gen =
+      Check.map (fn s => valOf (D.fromString s)) genDecimalStr
+
+    val show = D.toString
+
+    (* a + b - b = a *)
+    val () =
+      Harness.check "prop: a + b - b = a"
+        (case Check.quickCheck
+                (Check.forAll
+                   (Check.tuple2 (genDecimal (), genDecimal ()))
+                   (fn (a, b) => show a ^ " " ^ show b)
+                   (fn (a, b) => D.equal (D.- (D.+ (a, b), b), a))) of
+             Check.Passed _ => true
+           | Check.Failed _ => false)
+
+    (* a * b commutes *)
+    val () =
+      Harness.check "prop: a * b commutes"
+        (case Check.quickCheck
+                (Check.forAll
+                   (Check.tuple2 (genDecimal (), genDecimal ()))
+                   (fn (a, b) => show a ^ " " ^ show b)
+                   (fn (a, b) => D.equal (D.* (a, b), D.* (b, a)))) of
+             Check.Passed _ => true
+           | Check.Failed _ => false)
+
+    (* toString/fromString round-trips *)
+    val () =
+      Harness.check "prop: toString/fromString round-trips"
+        (case Check.quickCheck
+                (Check.forAll
+                   (genDecimal ())
+                   show
+                   (fn a => D.equal (valOf (D.fromString (D.toString a)), a))) of
+             Check.Passed _ => true
+           | Check.Failed _ => false)
   in
     Harness.run ()
   end
