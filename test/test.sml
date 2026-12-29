@@ -18,6 +18,9 @@ val check = Harness.check
 fun raisesDiv (thunk : unit -> 'a) : bool =
     (ignore (thunk ()); false) handle General.Div => true | _ => false
 
+fun raisesOverflow (thunk : unit -> 'a) : bool =
+    (ignore (thunk ()); false) handle General.Overflow => true | _ => false
+
 fun raisesDomain (thunk : unit -> 'a) : bool =
     (ignore (thunk ()); false) handle General.Domain => true | _ => false
 
@@ -61,6 +64,22 @@ fun run () =
     val () = check "fromString huge mantissa is exact"
                    (D.toString (d "123456789012345678901234567890")
                       = "123456789012345678901234567890")
+
+    (* The scale, not just the exponent, is bounded by 2^31-1; and a positive
+     * exponent may append at most 100000 zeros. *)
+    val () = check "fromString scale 2^31 is NONE"
+                   (not (isSome (D.fromString "0.1e-2147483647")))
+    val () = check "fromString scale 2^31-1 is accepted"
+                   (D.scale (d "1e-2147483647") = 2147483647)
+    val () = check "fromString 1e2147483647 is NONE"
+                   (not (isSome (D.fromString "1e2147483647")))
+    val () = check "fromString 1e100001 is NONE"
+                   (not (isSome (D.fromString "1e100001")))
+    val () = check "fromString 0.1e100001 appends 100000 zeros"
+                   (case D.fromString "0.1e100001" of
+                        SOME x => D.scale x = 0
+                                  andalso String.size (D.toString x) = 100001
+                      | NONE => false)
 
     (* scale and coeff accessors *)
     val () = check "scale of 3.14 = 2" (D.scale (d "3.14") = 2)
@@ -141,6 +160,38 @@ fun run () =
     val () = check "toReal 0.5 = 0.5" (Real.== (D.toReal (d "0.5"), 0.5))
     val () = check "toReal -0.25 = -0.25" (Real.== (D.toReal (d "-0.25"), ~0.25))
 
+    (* correctly rounded, over the whole range of real *)
+    fun toReals name (s, x) = check name (Real.== (D.toReal (d s), x))
+    fun twoTo k = Real.fromManExp { man = 1.0, exp = k }
+    val half = d "0.5"
+    val () = toReals "toReal 7e-23" ("7e-23", 7E~23)
+    val () = toReals "toReal 0.1" ("0.1", 0.1)
+    val () = toReals "toReal -1.1e-300" ("-1.1e-300", ~1.1E~300)
+    val () = toReals "toReal 123456789.123456789" ("123456789.123456789", 123456789.123456789)
+    val () = check "toReal 1e-20 at scale 320"
+                   (Real.== (D.toReal (D.setScale HALF_UP 320 (d "1e-20")), 1E~20))
+    val () = toReals "toReal 2^53 + 1 ties to even" ("9007199254740993", 9007199254740992.0)
+    val () = toReals "toReal 2^53 + 3 ties to even" ("9007199254740995", 9007199254740996.0)
+    val () = toReals "toReal 2^53 + 1.01 rounds up" ("9007199254740993.01", 9007199254740994.0)
+    val () = toReals "toReal 2^54 - 1 carries" ("18014398509481983", 18014398509481984.0)
+    val () = check "toReal 2^-1074 is the least subnormal"
+                   (Real.== (D.toReal (D.pow (half, 1074)), twoTo ~1074)
+                    andalso twoTo ~1074 > 0.0)
+    val () = check "toReal 2^-1075 ties to zero"
+                   (Real.== (D.toReal (D.pow (half, 1075)), 0.0))
+    val () = check "toReal 1.5 * 2^-1075 rounds up"
+                   (Real.== (D.toReal (D.* (d "1.5", D.pow (half, 1075))), twoTo ~1074))
+    val () = check "toReal 1e-2147483647 is 0" (Real.== (D.toReal (d "1e-2147483647"), 0.0))
+    val two1024 = D.pow (d "2", 1024)
+    val tieTop = D.- (two1024, D.pow (d "2", 970))
+    val () = check "toReal 2^1024 is +inf" (Real.== (D.toReal two1024, Real.posInf))
+    val () = check "toReal -(2^1024) is -inf"
+                   (Real.== (D.toReal (D.~ two1024), Real.negInf))
+    val () = check "toReal 2^1024 - 2^970 rounds to +inf"
+                   (Real.== (D.toReal tieTop, Real.posInf))
+    val () = check "toReal just below that is the largest real"
+                   (Real.== (D.toReal (D.- (tieTop, d "0.1")), Real.maxFinite))
+
     (* Big-coefficient arithmetic (no overflow; the IntInf base) *)
     val big = "123456789012345678901234567890.12"
     val () = check "big value round-trips" (D.toString (d big) = big)
@@ -178,6 +229,12 @@ fun run () =
     val () = check "pow (2, 10) = 1024" (D.toString (D.pow (d "2", 10)) = "1024")
     val () = check "pow (0.1, 3) = 0.001" (D.toString (D.pow (d "0.1", 3)) = "0.001")
     val () = check "pow (-2, 3) = -8" (D.toString (D.pow (d "-2", 3)) = "-8")
+    val () = check "pow result scale 2^31-1 is accepted"
+                   (D.scale (D.pow (d "0.1", 2147483647)) = 2147483647)
+    val () = check "pow result scale above 2^31-1 raises Overflow"
+                   (raisesOverflow (fn () => D.pow (d "0.01", 2147483647)))
+    val () = check "* result scale above 2^31-1 raises Overflow"
+                   (raisesOverflow (fn () => D.* (d "1e-2147483647", d "0.1")))
     val () = check "pow negative exponent raises Domain"
                    (raisesDomain (fn () => D.pow (d "2", ~1)))
 
