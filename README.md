@@ -107,7 +107,7 @@ end
   an optional `.` with a fractional part (`.5` is allowed; `3.` is not), and an
   optional `e`/`E` exponent. The coefficient is arbitrary-precision (`IntInf`),
   so a huge mantissa is exact. The exponent is bounded: a scale above 2^31-1 or
-  an exponent that would append more than 100,000 zeros yields `NONE`,
+  an exponent that would append more than 1,000,000 zeros to a non-zero number yields `NONE`,
   identically on MLton and Poly/ML, rather than raising `Overflow` under MLton's
   fixed-width `int` or allocating a gigabyte for `"1e2147483647"`.
 - **Scale limit.** `*` and `pow` raise `Overflow` when the result scale would

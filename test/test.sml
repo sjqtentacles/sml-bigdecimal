@@ -66,19 +66,23 @@ fun run () =
                       = "123456789012345678901234567890")
 
     (* The scale, not just the exponent, is bounded by 2^31-1; and a positive
-     * exponent may append at most 100000 zeros. *)
+     * exponent may append at most 1000000 zeros. *)
     val () = check "fromString scale 2^31 is NONE"
                    (not (isSome (D.fromString "0.1e-2147483647")))
     val () = check "fromString scale 2^31-1 is accepted"
                    (D.scale (d "1e-2147483647") = 2147483647)
     val () = check "fromString 1e2147483647 is NONE"
                    (not (isSome (D.fromString "1e2147483647")))
-    val () = check "fromString 1e100001 is NONE"
-                   (not (isSome (D.fromString "1e100001")))
-    val () = check "fromString 0.1e100001 appends 100000 zeros"
-                   (case D.fromString "0.1e100001" of
+    val () = check "fromString 1e1000001 is NONE"
+                   (not (isSome (D.fromString "1e1000001")))
+    val () = check "fromString 0.1e100002 appends 100001 zeros"
+                   (case D.fromString "0.1e100002" of
                         SOME x => D.scale x = 0
-                                  andalso String.size (D.toString x) = 100001
+                                  andalso String.size (D.toString x) = 100002
+                      | NONE => false)
+    val () = check "fromString 0e2147483647 = 0, scale 0"
+                   (case D.fromString "0e2147483647" of
+                        SOME x => D.toString x = "0"
                       | NONE => false)
 
     (* scale and coeff accessors *)

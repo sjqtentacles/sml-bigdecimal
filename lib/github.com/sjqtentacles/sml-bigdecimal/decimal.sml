@@ -19,7 +19,7 @@ struct
 
   (* The most zeros `fromString` appends for a positive exponent: without a
    * bound, a string as short as "1e2147483647" asks for a gigabyte. *)
-  val maxZeros : IntInf.int = 100000
+  val maxZeros : IntInf.int = 1000000
 
   fun toScale (s : IntInf.int) : int =
       if s > maxScale then raise General.Overflow else IntInf.toInt s
@@ -321,8 +321,10 @@ struct
                 val s0 = IntInf.- (IntInf.fromInt (String.size frac),
                                    IntInf.fromInt exp)
               in
-                if s0 > maxScale orelse IntInf.~ s0 > maxZeros then NONE
+                if s0 > maxScale then NONE
                 else if s0 >= zeroI then SOME (m, IntInf.toInt s0)
+                else if m = zeroI then SOME zero   (* no zeros to append *)
+                else if IntInf.~ s0 > maxZeros then NONE
                 else SOME (IntInf.* (m, pow10 (IntInf.toInt (IntInf.~ s0))), 0)
               end
       end

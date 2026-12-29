@@ -26,7 +26,8 @@ sig
    * an integer part, an optional '.' with a fractional part, and an optional
    * 'e'/'E' exponent (e.g. "3.14", "-0.001", "100", "1e3", ".5", "2.5E-2");
    * returns NONE on malformed input, when the scale would exceed 2^31-1, and
-   * when the exponent would append more than 100000 zeros. *)
+   * when the exponent would append more than 1000000 zeros to a non-zero
+   * number. *)
   val fromInt    : int -> t
   val fromIntInf : IntInf.int -> t
   val fromString : string -> t option
