@@ -25,7 +25,9 @@ sig
   (* Construction. `fromString` accepts an optional sign ('-', '~', or '+'),
    * an integer part, an optional '.' with a fractional part, and an optional
    * 'e'/'E' exponent (e.g. "3.14", "-0.001", "100", "1e3", ".5", "2.5E-2");
-   * returns NONE on malformed input. *)
+   * returns NONE on malformed input, when the scale would exceed 2^31-1, and
+   * when the exponent would append more than 1000000 zeros to a non-zero
+   * number. *)
   val fromInt    : int -> t
   val fromIntInf : IntInf.int -> t
   val fromString : string -> t option
@@ -40,7 +42,7 @@ sig
   val ~   : t -> t
   val +   : t * t -> t                     (* result scale = max of input scales *)
   val -   : t * t -> t                     (* result scale = max of input scales *)
-  val *   : t * t -> t                     (* result scale = sum of input scales *)
+  val *   : t * t -> t                     (* result scale = sum of input scales; raises Overflow if that exceeds 2^31-1 *)
   val div : rounding -> int -> t * t -> t  (* div to an explicit result scale; raises General.Div on zero divisor *)
 
   (* Rounding helpers built on the same `rounding` modes as setScale/div.
@@ -59,7 +61,8 @@ sig
   (* Integer power with a non-negative exponent. pow (x, 0) = one; the result
    * scale is scale(x) * e, so the value is exact (e.g. pow (1.1, 2) = 1.21). A
    * negative exponent raises General.Domain (reciprocals are not exact in
-   * general; use `div` with an explicit scale instead). *)
+   * general; use `div` with an explicit scale instead), and a result scale
+   * above 2^31-1 raises Overflow, on every compiler. *)
   val pow : t * int -> t
 
   (* Square root to n (>= 0) fractional digits via Newton's method on the
@@ -73,6 +76,6 @@ sig
   val compare : t * t -> order
   val equal   : t * t -> bool
 
-  val toReal   : t -> real                 (* approximation; real is not exact *)
+  val toReal   : t -> real                 (* the nearest real, ties to even; infinite beyond the real range *)
   val toString : t -> string               (* "3.14", "-0.001", "100" *)
 end

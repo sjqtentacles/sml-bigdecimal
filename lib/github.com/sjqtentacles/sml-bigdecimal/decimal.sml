@@ -13,6 +13,17 @@ struct
 
   fun pow10 (k : int) : IntInf.int = IntInf.pow (tenI, k)
 
+  (* The largest scale on both compilers: MLton's default `int` is 32-bit,
+   * Poly/ML's is wider. A literal, since `Int.maxInt` differs. *)
+  val maxScale : IntInf.int = 2147483647
+
+  (* The most zeros `fromString` appends for a positive exponent: without a
+   * bound, a string as short as "1e2147483647" asks for a gigabyte. *)
+  val maxZeros : IntInf.int = 1000000
+
+  fun toScale (s : IntInf.int) : int =
+      if s > maxScale then raise General.Overflow else IntInf.toInt s
+
   val zero : t = (zeroI, 0)
   val one  : t = (oneI, 0)
 
@@ -85,7 +96,9 @@ struct
   fun op - (x, y) =
       let val (a, b, s) = align (x, y) in (IntInf.- (a, b), s) end
 
-  fun op * ((a, sa), (b, sb)) = (IntInf.* (a, b), Int.+ (sa, sb))
+  fun op * ((a, sa), (b, sb)) =
+      let val s = toScale (IntInf.+ (IntInf.fromInt sa, IntInf.fromInt sb))
+      in (IntInf.* (a, b), s) end
 
   (* Exact value of x / y, then rounded to n fractional digits.
    * Compute numerator scaled so the integer division yields n digits, plus a
@@ -131,7 +144,9 @@ struct
   fun pow ((c, s) : t, e : int) : t =
       if e < 0 then raise General.Domain
       else if e = 0 then one
-      else (IntInf.pow (c, e), Int.* (s, e))
+      else
+        let val s' = toScale (IntInf.* (IntInf.fromInt s, IntInf.fromInt e))
+        in (IntInf.pow (c, e), s') end
 
   (* Floor of the integer square root via Newton's method on IntInf (exact, no
    * machine real). For n >= 0 returns the largest r with r*r <= n; the initial
@@ -169,8 +184,49 @@ struct
 
   fun equal (x, y) = compare (x, y) = EQUAL
 
+  (* The double nearest n / 10^s (n > 0), ties to even. The quotient is formed
+   * and rounded once, in IntInf, to the precision the result has (53 bits, or
+   * fewer when it is subnormal), so the final scaling is exact. *)
+  fun toRealPos (n : IntInf.int, s : int) : real =
+      let
+        val bitsN = IntInf.log2 n
+      in
+        (* n < 2^(bitsN+1) and 10^s >= 2^(3s): below half the least subnormal,
+         * 2^~1075. Decided before 10^s, which may be astronomically large. *)
+        if IntInf.+ (IntInf.fromInt bitsN, 1076) <= IntInf.* (3, IntInf.fromInt s)
+        then 0.0
+        else
+          let
+            fun shl (x, k) = IntInf.<< (x, Word.fromInt k)
+            (* n / (den * 2^k) as a fraction of integers *)
+            fun over (den, k) =
+                if k >= 0 then (n, shl (den, k)) else (shl (n, Int.~ k), den)
+            val den = pow10 s
+            (* e = floor (log2 (n / den)) *)
+            val est = Int.- (bitsN, IntInf.log2 den)
+            val e = let val (a, b) = over (den, est)
+                    in if a >= b then est else Int.- (est, 1) end
+          in
+            if e > 1023 then Real.posInf
+            else
+              let
+                val lsb = Int.max (Int.- (e, 52), ~1074)
+                val (a, b) = over (den, lsb)
+                val (q, r) = IntInf.quotRem (a, b)
+                val q = if roundUp HALF_EVEN false (q, r, b)
+                        then IntInf.+ (q, oneI) else q
+              in
+                (* q may be 2^53 here; at the top that is 2^1024 = infinity *)
+                if q = shl (oneI, 53) andalso lsb = 971 then Real.posInf
+                else Real.fromManExp { man = Real.fromLargeInt q, exp = lsb }
+              end
+          end
+      end
+
   fun toReal (c, s) =
-      Real.fromLargeInt c / Math.pow (10.0, Real.fromInt s)
+      if c = zeroI then 0.0
+      else if c < zeroI then Real.~ (toRealPos (IntInf.~ c, s))
+      else toRealPos (c, s)
 
   fun intInfToString (v : IntInf.int) : string =
       if v < zeroI then "-" ^ IntInf.toString (IntInf.~ v)
@@ -260,11 +316,16 @@ struct
           | SOME m =>
               let
                 val m = if neg then IntInf.~ m else m
-                (* scale from the fractional part, reduced by the exponent *)
-                val s0 = Int.- (String.size frac, exp)
+                (* scale from the fractional part, reduced by the exponent;
+                 * in IntInf, since it can pass 2^31-1 *)
+                val s0 = IntInf.- (IntInf.fromInt (String.size frac),
+                                   IntInf.fromInt exp)
               in
-                if s0 >= 0 then SOME (m, s0)
-                else SOME (IntInf.* (m, pow10 (Int.~ s0)), 0)
+                if s0 > maxScale then NONE
+                else if s0 >= zeroI then SOME (m, IntInf.toInt s0)
+                else if m = zeroI then SOME zero   (* no zeros to append *)
+                else if IntInf.~ s0 > maxZeros then NONE
+                else SOME (IntInf.* (m, pow10 (IntInf.toInt (IntInf.~ s0))), 0)
               end
       end
 end

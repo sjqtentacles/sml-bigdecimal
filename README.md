@@ -85,7 +85,7 @@ sig
   val compare : t * t -> order
   val equal   : t * t -> bool                    (* by value: 2.5 = 2.50 *)
 
-  val toReal   : t -> real                       (* approximation *)
+  val toReal   : t -> real                       (* nearest real *)
   val toString : t -> string                     (* "3.14", "-0.001", "100" *)
 end
 ```
@@ -98,16 +98,20 @@ end
 - **Equality is by value.** `2.5` and `2.50` are `equal` and `compare` `EQUAL`,
   even though their representations differ.
 - **`toReal` is an approximation.** Decimals are exact, but `real` is binary
-  floating-point, so `toReal` returns the nearest `real`, not an exact result.
+  floating-point, so `toReal` returns the nearest `real` (ties to even, infinite beyond the
+  `real` range), not an exact result.
 - **Error handling.** `div` by zero raises `General.Div`; a negative target
   scale (in `div` or `setScale`) raises `General.Domain`. `fromString` returns
   `NONE` on malformed input.
 - **`fromString` grammar.** Optional sign (`-`, `~`, or `+`), an integer part,
   an optional `.` with a fractional part (`.5` is allowed; `3.` is not), and an
   optional `e`/`E` exponent. The coefficient is arbitrary-precision (`IntInf`),
-  so a huge mantissa is exact; the exponent is bounded to the portable
-  signed-32-bit range and yields `NONE` beyond it, identically on MLton and
-  Poly/ML, rather than raising `Overflow` under MLton's fixed-width `int`.
+  so a huge mantissa is exact. The exponent is bounded: a scale above 2^31-1 or
+  an exponent that would append more than 1,000,000 zeros to a non-zero number yields `NONE`,
+  identically on MLton and Poly/ML, rather than raising `Overflow` under MLton's
+  fixed-width `int` or allocating a gigabyte for `"1e2147483647"`.
+- **Scale limit.** `*` and `pow` raise `Overflow` when the result scale would
+  exceed 2^31-1, on both compilers.
 
 ### Rounding, powers, and square roots
 
